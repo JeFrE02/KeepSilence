@@ -1,0 +1,4 @@
+#!/bin/sh
+# Сообщает фоновому процессу о клавише: keepsilence-key press | release
+printf %s "$1" | socat -u - "UNIX-SENDTO:$XDG_RUNTIME_DIR/keepsilence.sock" 2>/dev/null && exit
+[ "$1" = press ] && notify-send -u critical KeepSilence "Программа не запущена: systemctl --user restart keepsilence"
