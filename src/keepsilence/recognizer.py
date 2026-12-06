@@ -18,6 +18,7 @@ class GigaamRecognizer:
     def __init__(self, model: str = DEFAULT_MODEL):
         self._name = model
         self._model = None
+        self._drafted: dict[bytes, str] = {}
 
     def load(self) -> None:
         if self._model is None:
@@ -28,9 +29,28 @@ class GigaamRecognizer:
             )
 
     def recognize(self, audio: bytes) -> str:
-        samples = np.frombuffer(audio, np.int16).astype(np.float32) / 32768
-        texts = [self._model.recognize(part) for part in split(samples) if len(part) >= MIN_SAMPLES]
-        return " ".join(text for text in texts if text)
+        return " ".join(text for _, text in self._parts(audio, {}) if text)
+
+    def draft(self, audio: bytes) -> str:
+        """То же для растущего звука одной Записи: готовые отрезки не распознаются заново.
+
+        Места разреза не зависят от того, что дописано после 25 секунд, поэтому
+        все отрезки, кроме последнего, при удлинении звука не меняются.
+        """
+        parts = self._parts(audio, self._drafted)
+        self._drafted = dict(parts[:-1])
+        return " ".join(text for _, text in parts if text)
+
+    def _parts(self, audio: bytes, known: dict[bytes, str]) -> list[tuple[bytes, str]]:
+        samples = np.frombuffer(audio[: len(audio) // 2 * 2], np.int16).astype(np.float32) / 32768
+        parts = []
+        for part in split(samples):
+            if len(part) < MIN_SAMPLES:
+                continue
+            key = part.tobytes()
+            text = known[key] if key in known else self._model.recognize(part)
+            parts.append((key, text))
+        return parts
 
 
 def split(samples: np.ndarray) -> list[np.ndarray]:

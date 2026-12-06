@@ -1,0 +1,147 @@
+/* Цвета по умолчанию из темы ethereal; настоящие приходят из темы Omarchy. */
+:root {
+  --shade: #040816;
+  --glow: #ffcead;
+  --plate: #ffebde;
+  --core: #ffe6d6;
+  --text: #e6d3c4;
+  --dim: #6d7db6;
+  --accent: #7d82d9;
+  --warn: #e9bb4f;
+  --bad: #ed5b5a;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; user-select: none; }
+body {
+  font: 13px/19px "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, monospace;
+  color: var(--text);
+  /* Свечение букв и чёрная кайма, чтобы текст читался и над светлыми окнами. */
+  --lettering: 0 0 6px color-mix(in srgb, var(--glow) 25%, transparent), 0 1px 2px #000, 0 0 5px #000;
+}
+
+/* 34 px от нижнего края, ширина 540 px. Поля окна вокруг оставлены под дымку. */
+#overlay {
+  position: fixed;
+  left: 40px;
+  bottom: 34px;
+  width: 540px;
+}
+/* Окошко зовут клавишей десятки раз в день: появляется сразу, уходит коротким затуханием. */
+#overlay.idle { opacity: 0; transition: opacity 0.1s var(--ease-out); }
+
+#panel {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 7px 11px 7px 9px;
+  transition: opacity 0.12s ease;
+}
+#panel.hovered { opacity: 0.25; }
+/* Мягкая дымка вместо рамки. */
+#panel::before {
+  content: "";
+  position: absolute;
+  inset: -1px -13px;
+  z-index: -1;
+  background: var(--shade);
+  opacity: 0.78;
+  filter: blur(12px);
+  border-radius: 24px;
+}
+
+#ring { flex: none; display: grid; place-items: center; width: 40px; height: 36px; }
+#ring canvas { width: 44px; height: 44px; margin: -4px -2px; filter: drop-shadow(0 0 5px #000); }
+
+#view {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  overflow: hidden;
+  text-shadow: var(--lettering);
+  /* Эффект терминала без фона: полоски развёртки прорезаны прямо в буквах.
+     Второй слой смягчает верх и низ, пока текст прокручивается (--soft задаёт скрипт). */
+  --soft: 0px;
+  mask-image: repeating-linear-gradient(#000 0 2px, rgb(0 0 0 / 0.8) 2px 3px),
+    linear-gradient(transparent, #000 var(--soft), #000 calc(100% - var(--soft)), transparent);
+  mask-composite: intersect;
+}
+#roll { position: relative; }
+#roll.covered { visibility: hidden; }
+
+.word { display: inline-block; vertical-align: top; height: 19px; max-width: 100%; white-space: pre; }
+.word[hidden] { display: none; }
+
+.filler { transition: max-width 0.2s var(--ease-in-out); }
+.filler i {
+  display: inline-block;
+  vertical-align: top;
+  margin-top: 1px;
+  line-height: 17px;
+  border-radius: 3px;
+  font-style: normal;
+  transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease,
+    transform 0.2s var(--ease-in-out), opacity 0.2s ease;
+}
+.filler.marked i {
+  background: var(--bad);
+  color: var(--shade);
+  text-shadow: none;
+  text-decoration: line-through 2px;
+  box-shadow: 0 0 10px var(--bad);
+}
+.filler.gone { max-width: 0 !important; overflow: hidden; }
+.filler.gone i { transform: scale(0.7); opacity: 0; }
+
+#message { position: absolute; inset: 0 0 auto; color: var(--warn); }
+#message[data-tone="bad"] { color: var(--bad); }
+
+
+#side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 66px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#count { text-shadow: var(--lettering); }
+#count b { font-weight: 400; color: var(--glow); }
+
+#chip {
+  min-width: 48px;
+  padding: 2px 8px;
+  border: 1px solid var(--dim);
+  border-radius: 5px;
+  color: var(--plate);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+#chip.lit {
+  background-color: var(--plate);
+  background-image: repeating-linear-gradient(transparent 0 2px, rgb(0 0 0 / 0.13) 2px 3px);
+  border-color: var(--plate);
+  color: var(--shade);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--glow) 65%, transparent);
+}
+
+/* Уменьшение движения: остаются только плавные появления и исчезновения. */
+@media (prefers-reduced-motion: reduce) {
+  .filler { transition: none; }
+  .filler i { transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease, opacity 0.2s ease; }
+  .filler.gone { max-width: none !important; overflow: visible; }
+  .filler.gone i { transform: none; }
+}

@@ -4,6 +4,7 @@ import os
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -11,23 +12,26 @@ from keepsilence.storage import SAMPLE_RATE
 
 SOUNDS = Path("/usr/share/sounds/freedesktop/stereo")
 TAIL_SECONDS = 0.1  # чтобы не обрезать последний слог
+CHUNK_BYTES = 4096
 WTYPE_KEYS = 48  # длина text_keycodes в исходниках wtype
 
 
 class PipewireMicrophone:
     """Пишет с микрофона, выбранного в системе."""
 
-    def start(self) -> None:
+    def start(self, on_audio: Callable[[bytes], None]) -> None:
         self._process = subprocess.Popen(
             ["pw-record", "--raw", f"--rate={SAMPLE_RATE}", "--channels=1", "--format=s16", "--latency=20ms", "-"],
             stdout=subprocess.PIPE,
         )
-        self._audio = b""
-        self._reader = threading.Thread(target=self._read, args=(self._process,), daemon=True)
+        self._audio = bytearray()
+        self._reader = threading.Thread(target=self._read, args=(self._process, on_audio), daemon=True)
         self._reader.start()
 
-    def _read(self, process: subprocess.Popen) -> None:
-        self._audio = process.stdout.read()
+    def _read(self, process: subprocess.Popen, on_audio: Callable[[bytes], None]) -> None:
+        while chunk := process.stdout.read1(CHUNK_BYTES):
+            self._audio += chunk
+            on_audio(chunk)
 
     def stop(self) -> bytes:
         time.sleep(TAIL_SECONDS)
@@ -37,7 +41,7 @@ class PipewireMicrophone:
         self._process.stdout.close()
         if not self._audio:
             raise RuntimeError("микрофон не дал звука")
-        return self._audio[: len(self._audio) // 2 * 2]
+        return bytes(self._audio[: len(self._audio) // 2 * 2])
 
 
 class WtypeTyper:
