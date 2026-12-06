@@ -1,3 +1,14 @@
 .venv/
 __pycache__/
 .pytest_cache/
+node_modules/
+overlay/dist/
+
+# Внутренние заметки и черновики разработки, в репозиторий не идут
+.scratch/
+docs/
+AGENTS.md
+CLAUDE.md
+GLOSSARY.md
+overlay/README.md
+overlay/check/

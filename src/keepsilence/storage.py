@@ -24,12 +24,14 @@ class Entry:
             wav.setsampwidth(2)
             wav.setframerate(SAMPLE_RATE)
             wav.writeframes(audio)
-        self.save_text(None, None)
+        self.save_text(None, None, None)
 
-    def save_text(self, text: str | None, recognition_seconds: float | None) -> None:
+    def save_text(self, text: str | None, raw_text: str | None, recognition_seconds: float | None) -> None:
+        """text без Звуков-паразитов, raw_text как распознано."""
         data = {
             "started_at": self._started_at.isoformat(),
             "recognition_seconds": recognition_seconds,
             "text": text,
+            "raw_text": raw_text,
         }
         Path(f"{self._base}.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")

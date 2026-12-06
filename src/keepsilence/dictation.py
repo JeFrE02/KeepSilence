@@ -1,22 +1,34 @@
 """Диктовка от нажатия клавиши до текста в активном окне."""
 
 import logging
+import math
 import queue
 import threading
+from array import array
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
-from keepsilence.storage import Entry
+from keepsilence.fillers import clean_words, split_words, text_of
+from keepsilence.storage import SAMPLE_RATE, Entry
 
 log = logging.getLogger(__name__)
 
+LEVEL_GAIN = 9
+SILENCE_LEVEL = 0.025
+SILENCE_SECONDS = 2.5
+FRAME_SAMPLES = SAMPLE_RATE // 30  # одно событие level на столько отсчётов
+
 
 class Microphone(Protocol):
-    def start(self) -> None: ...
+    def start(self, on_audio: Callable[[bytes], None]) -> None:
+        """on_audio получает звук кусками по мере Записи, из другого потока."""
+        ...
+
     def stop(self) -> bytes:
-        """Звук с момента start(): моно, 16 кГц, 16 бит."""
+        """Весь звук с момента start(): моно, 16 кГц, 16 бит."""
         ...
 
 
@@ -26,6 +38,10 @@ class Recognizer(Protocol):
         ...
 
     def recognize(self, audio: bytes) -> str: ...
+
+    def draft(self, audio: bytes) -> str:
+        """Как recognize(), но для звука, который растёт: может помнить готовые куски."""
+        ...
 
 
 class Typer(Protocol):
@@ -38,15 +54,36 @@ class Signals(Protocol):
     def error(self, message: str) -> None: ...
 
 
+class Overlay(Protocol):
+    def send(self, event: dict) -> None:
+        """Не должен ждать Окошко."""
+        ...
+
+
 class Clock(Protocol):
     def now(self) -> datetime: ...
     def monotonic(self) -> float: ...
 
 
+class Recording:
+    """Одна идущая Запись: номер, файлы и звук, накопленный для Окошка."""
+
+    def __init__(self, number: int, entry: Entry):
+        self.number = number
+        self.entry = entry
+        self.audio = bytearray()
+        self.lock = threading.Lock()
+        self.over = threading.Event()
+        self.heard = 0  # байт, по которым уже посчитана громкость
+        self.quiet_samples = 0
+        self.silent = False
+
+
 class Dictation:
     """press(), release() и close() вызываются из одного потока.
 
-    Распознавание и печать идут по очереди в отдельном потоке.
+    Распознавание и печать идут по очереди в отдельном потоке. Окошко узнаёт о ходе
+    Диктовки событиями с номером Диктовки.
     """
 
     def __init__(
@@ -55,41 +92,53 @@ class Dictation:
         recognizer: Recognizer,
         typer: Typer,
         signals: Signals,
+        overlay: Overlay,
         clock: Clock,
         folder: Path,
         hold_threshold: float = 0.3,
+        draft_interval: float = 0.5,
     ):
         self._microphone = microphone
         self._recognizer = recognizer
         self._typer = typer
         self._signals = signals
+        self._overlay = overlay
         self._clock = clock
         self._folder = folder
         self._hold_threshold = hold_threshold
+        self._draft_interval = draft_interval
 
-        self._entry: Entry | None = None  # не None, пока идёт Запись
+        self._recording: Recording | None = None
+        self._number = 0
         self._toggle = False
         self._pressed_at = 0.0
         self._key_up = threading.Event()
         self._key_up.set()
-        self._queue: queue.Queue[tuple[Entry, bytes]] = queue.Queue()
+        self._loaded = threading.Event()
+        self._waiting = 0  # Записей в очереди и в распознавании
+        self._waiting_lock = threading.Lock()
+        self._queue: queue.Queue[tuple[Recording, bytes]] = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
 
     def press(self) -> None:
         self._key_up.clear()
-        if self._entry:
+        if self._recording:
             self._finish()
             return
-        with self._report("Не удалось начать запись"):
+        self._number += 1
+        number = self._number
+        with self._report("Не удалось начать запись", number, "запись не началась"):
             self._pressed_at = self._clock.monotonic()
-            entry = Entry(self._folder, self._clock.now())
-            self._microphone.start()
-            self._entry, self._toggle = entry, False
+            recording = Recording(number, Entry(self._folder, self._clock.now()))
+            self._send("started", number)
+            self._microphone.start(lambda chunk: self._hear(recording, chunk))
+            self._recording, self._toggle = recording, False
             self._signals.started()
+            threading.Thread(target=self._draft, args=(recording,), daemon=True).start()
 
     def release(self) -> None:
         self._key_up.set()
-        if not self._entry or self._toggle:
+        if not self._recording or self._toggle:
             return
         if self._clock.monotonic() - self._pressed_at < self._hold_threshold:
             self._toggle = True
@@ -98,46 +147,115 @@ class Dictation:
 
     def close(self) -> None:
         """Сохраняет незаконченную Запись. Распознавания не ждёт."""
-        if self._entry:
+        if self._recording:
             self._finish()
 
     def _finish(self) -> None:
-        entry, self._entry = self._entry, None
-        with self._report("Не удалось записать звук"):
+        recording, self._recording = self._recording, None
+        recording.over.set()
+        with self._report("Не удалось записать звук", recording.number, "звук не записан"):
             audio = self._microphone.stop()
             self._signals.finished()
+            self._send("recognizing", recording.number)
             with self._report("Не удалось сохранить запись"):
-                entry.save_recording(audio)
-            self._queue.put((entry, audio))
+                recording.entry.save_recording(audio)
+            with self._waiting_lock:
+                self._waiting += 1
+            self._queue.put((recording, audio))
+
+    def _hear(self, recording: Recording, chunk: bytes) -> None:
+        """Громкость и тишина для Окошка. Вызывается из потока микрофона."""
+        frame_bytes = FRAME_SAMPLES * 2
+        with recording.lock:
+            recording.audio += chunk
+            frames = []
+            while len(recording.audio) - recording.heard >= frame_bytes:
+                frames.append(array("h", recording.audio[recording.heard : recording.heard + frame_bytes]))
+                recording.heard += frame_bytes
+        for frame in frames:
+            rms = math.sqrt(sum(x * x for x in frame) / len(frame)) / 32768
+            level = min(1.0, rms * LEVEL_GAIN)
+            self._send("level", recording.number, level=round(level, 3))
+            if level >= SILENCE_LEVEL:
+                recording.quiet_samples = 0
+                if recording.silent:
+                    recording.silent = False
+                    self._send("silent", recording.number, silent=False)
+            else:
+                recording.quiet_samples += len(frame)
+                if not recording.silent and recording.quiet_samples >= SILENCE_SECONDS * SAMPLE_RATE:
+                    recording.silent = True
+                    self._send("silent", recording.number, silent=True)
+
+    def _draft(self, recording: Recording) -> None:
+        """Черновик для Окошка, пока идёт Запись. Пропускается, пока распознаются прошлые Записи."""
+        drafted = 0
+        while not recording.over.wait(self._draft_interval):
+            if not self._loaded.is_set() or self._waiting:
+                continue
+            with recording.lock:
+                audio = bytes(recording.audio)
+            if len(audio) == drafted:
+                continue
+            drafted = len(audio)
+            try:
+                text = self._recognizer.draft(audio)
+            except Exception:
+                log.exception("Не удалось распознать Черновик")
+                continue
+            if not recording.over.is_set():
+                self._send("draft", recording.number, words=split_words(text))
 
     def _work(self) -> None:
         with self._report("Не удалось загрузить модель"):
             self._recognizer.load()
+            self._loaded.set()
         while True:
-            entry, audio = self._queue.get()
-            with self._report("Не удалось распознать речь"):
-                self._recognizer.load()
-                started = self._clock.monotonic()
-                text = self._recognizer.recognize(audio)
-                seconds = round(self._clock.monotonic() - started, 3)
+            recording, audio = self._queue.get()
+            text = None
+            with self._report("Не удалось распознать речь", recording.number, "не распознано · запись сохранена"):
+                try:
+                    self._recognizer.load()
+                    self._loaded.set()
+                    started = self._clock.monotonic()
+                    text = self._recognizer.recognize(audio)
+                    seconds = round(self._clock.monotonic() - started, 3)
+                finally:
+                    with self._waiting_lock:
+                        self._waiting -= 1
                 log.info("Распознано за %.2f с, звук %.1f с", seconds, len(audio) / 32_000)
-                self._deliver(entry, text, seconds)
+            if text is not None:
+                self._deliver(recording, text, seconds)
 
-    def _deliver(self, entry: Entry, text: str, seconds: float) -> None:
+    def _deliver(self, recording: Recording, raw_text: str, seconds: float) -> None:
         # В терминале перенос строки сработал бы как Enter.
-        text = " ".join(text.splitlines())
+        raw_text = " ".join(raw_text.split())
+        words = clean_words(raw_text)
+        text = text_of(words)
+        if words:
+            self._send("done", recording.number, words=words)
+        else:
+            self._send("empty", recording.number)
         with self._report("Не удалось сохранить расшифровку"):
-            entry.save_text(text, seconds)
-        if text.strip():
+            recording.entry.save_text(text, raw_text, seconds)
+        if text:
             self._key_up.wait()
-            with self._report("Не удалось напечатать текст"):
+            with self._report("Не удалось напечатать текст", recording.number, "не напечатано · текст сохранён"):
                 self._typer.type(text + " ")  # чтобы следующая Диктовка не слиплась с этой
 
+    def _send(self, kind: str, number: int, **fields) -> None:
+        try:
+            self._overlay.send({"type": kind, "id": number, **fields})
+        except Exception:
+            log.exception("Не удалось сообщить Окошку")
+
     @contextmanager
-    def _report(self, what: str):
-        """Ошибка не останавливает программу: пишем в журнал и показываем уведомление."""
+    def _report(self, what: str, number: int = 0, short: str = ""):
+        """Ошибка не останавливает программу: пишем в журнал, показываем уведомление и Окошко."""
         try:
             yield
         except Exception as error:
             log.exception(what)
             self._signals.error(f"{what}: {error}")
+            if short:
+                self._send("error", number, message=short)

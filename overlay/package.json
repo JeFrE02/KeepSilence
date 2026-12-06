@@ -1,0 +1,22 @@
+{
+  "name": "keepsilence-overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Окошко KeepSilence: показывает ход Диктовки",
+  "type": "module",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "postinstall": "install-electron",
+    "build": "tsc",
+    "start": "npm run build && electron .",
+    "fake": "node fake/cli.ts",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "electron": "45.6.1",
+    "playwright-core": "1.65.2",
+    "typescript": "7.0.2"
+  }
+}

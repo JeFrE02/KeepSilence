@@ -1,29 +1,135 @@
 # KeepSilence
 
-Локальная диктовка в любое окно. Держите F9 и говорите, либо коротко нажмите F9, говорите и нажмите ещё раз.
+**English** · [Русский](#keepsilence-по-русски)
+
+KeepSilence is local voice dictation into any window. Hold **F9** and speak, or tap F9, speak, and tap it again. The text is typed where your cursor is. Everything runs on your computer: nothing is sent to the internet.
+
+> ⚠️ Early version. It works, but expect rough edges.
+
+## Will it work for me?
+
+| | |
+|---|---|
+| **Linux + Hyprland (Wayland)** | ✅ Yes. Tested on Arch / Omarchy |
+| Other Linux desktops (GNOME, KDE, X11) | ❌ Not yet |
+| **Windows**, macOS, WSL | ❌ No |
+| Speech language | 🇷🇺 Russian only (GigaAM model) |
+| Hardware | Any modern CPU, no GPU needed |
+
+## Install
+
+1. Install the packages (Arch):
+   ```sh
+   sudo pacman -S git uv npm gcc socat wayland libxkbcommon libnotify pipewire
+   ```
+2. Download and install KeepSilence:
+   ```sh
+   git clone https://github.com/JeFrE02/KeepSilence.git
+   cd KeepSilence
+   ./install.sh
+   ```
+   This sets up two background services that start with your session: `keepsilence` (dictation) and `keepsilence-overlay` (the small recording window).
+3. Bind the key in Hyprland. Replace `/path/to/KeepSilence` with your folder.
+
+   Classic `~/.config/hypr/hyprland.conf`:
+   ```ini
+   bind  = , F9, exec, /path/to/KeepSilence/keepsilence-key press
+   bindr = , F9, exec, /path/to/KeepSilence/keepsilence-key release
+   ```
+   Omarchy (`~/.config/hypr/bindings.lua`):
+   ```lua
+   local keepsilence = "/path/to/KeepSilence/keepsilence-key "
+   o.bind_hold("F9", "Dictation", keepsilence .. "press", "Dictation: release", keepsilence .. "release")
+   ```
+   To use another key, replace `F9`.
+
+**Update:** `cd KeepSilence && git pull && ./install.sh`
+
+## Settings (optional)
+
+`~/.config/keepsilence/config.toml`, then `systemctl --user restart keepsilence`:
+
+```toml
+hold_threshold = 0.3              # seconds; shorter press = toggle mode
+model = "gigaam-v4-e2e-rnnt"      # fallback: gigaam-v3-e2e-rnnt
+```
+
+## Common problems
+
+- **First dictation is slow or nothing happens.** On first run the speech model is downloaded (a few hundred MB). Wait a minute.
+- **"Program is not running" notification.** Run `systemctl --user restart keepsilence`.
+- **"Microphone is silent".** Check your default input device in PipeWire (e.g. `pavucontrol`).
+- **Anything else.** Look at the logs: `journalctl --user -u keepsilence -f` and `journalctl --user -t keepsilence-overlay -f`.
+
+Recordings and transcripts are kept in `~/.local/share/keepsilence/`.
+
+---
+
+# KeepSilence по-русски
+
+[English](#keepsilence) · **Русский**
+
+KeepSilence: локальная голосовая диктовка в любое окно. Держите **F9** и говорите, либо коротко нажмите F9, говорите и нажмите ещё раз. Текст печатается туда, где стоит курсор. Всё работает на вашем компьютере, в интернет ничего не уходит.
+
+> ⚠️ Ранняя версия. Работает, но шероховатости будут.
+
+## Заработает ли у меня?
+
+| | |
+|---|---|
+| **Linux + Hyprland (Wayland)** | ✅ Да. Проверено на Arch / Omarchy |
+| Другие окружения Linux (GNOME, KDE, X11) | ❌ Пока нет |
+| **Windows**, macOS, WSL | ❌ Нет |
+| Язык речи | 🇷🇺 Только русский (модель GigaAM) |
+| Железо | Любой современный процессор, видеокарта не нужна |
 
 ## Установка
 
-`./install.sh` ставит зависимости и сервис, запускать можно повторно. Затем в `~/.config/hypr/bindings.lua` (путь замените на свой):
+1. Поставьте пакеты (Arch):
+   ```sh
+   sudo pacman -S git uv npm gcc socat wayland libxkbcommon libnotify pipewire
+   ```
+2. Скачайте и установите KeepSilence:
+   ```sh
+   git clone https://github.com/JeFrE02/KeepSilence.git
+   cd KeepSilence
+   ./install.sh
+   ```
+   Появятся две фоновые службы, которые запускаются вместе с сеансом: `keepsilence` (диктовка) и `keepsilence-overlay` (маленькое окошко записи).
+3. Назначьте клавишу в Hyprland. Замените `/путь/к/KeepSilence` на свою папку.
 
-```lua
-local keepsilence = "/путь/к/KeepSilence/keepsilence-key "
-o.bind_hold("F9", "Диктовка", keepsilence .. "press", "Диктовка: отпускание", keepsilence .. "release")
-```
+   Обычный `~/.config/hypr/hyprland.conf`:
+   ```ini
+   bind  = , F9, exec, /путь/к/KeepSilence/keepsilence-key press
+   bindr = , F9, exec, /путь/к/KeepSilence/keepsilence-key release
+   ```
+   Omarchy (`~/.config/hypr/bindings.lua`):
+   ```lua
+   local keepsilence = "/путь/к/KeepSilence/keepsilence-key "
+   o.bind_hold("F9", "Диктовка", keepsilence .. "press", "Диктовка: отпускание", keepsilence .. "release")
+   ```
+   Чтобы сменить клавишу, замените `F9`.
 
-Чтобы сменить клавишу, замените здесь `F9`.
+**Обновление:** `cd KeepSilence && git pull && ./install.sh`
 
-## Настройки
+## Настройки (необязательно)
 
-Необязательный файл `~/.config/keepsilence/config.toml`, после изменения нужен `systemctl --user restart keepsilence`:
+`~/.config/keepsilence/config.toml`, после изменения `systemctl --user restart keepsilence`:
 
 ```toml
 hold_threshold = 0.3              # секунды: короче — режим переключения
 model = "gigaam-v4-e2e-rnnt"      # запасная: gigaam-v3-e2e-rnnt
 ```
 
-## Где что лежит
+## Частые проблемы
 
-- Записи и расшифровки: `~/.local/share/keepsilence/`
-- Журнал и время распознавания: `journalctl --user -u keepsilence -f`
-- Тесты: `uv run pytest`
+- **Первая диктовка долгая или ничего не происходит.** При первом запуске скачивается модель (несколько сотен МБ). Подождите минуту.
+- **Уведомление «Программа не запущена».** Выполните `systemctl --user restart keepsilence`.
+- **«Микрофон молчит».** Проверьте микрофон по умолчанию в PipeWire (например, в `pavucontrol`).
+- **Что-то другое.** Смотрите журналы: `journalctl --user -u keepsilence -f` и `journalctl --user -t keepsilence-overlay -f`.
+
+Записи и расшифровки лежат в `~/.local/share/keepsilence/`.
+
+## License / Лицензия
+
+MIT

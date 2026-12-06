@@ -40,3 +40,6 @@ UNIT
 systemctl --user daemon-reload
 systemctl --user enable keepsilence
 systemctl --user restart keepsilence
+
+# Окошко записи: отдельная служба keepsilence-overlay.
+./overlay/install.sh

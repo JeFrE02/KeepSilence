@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>KeepSilence</title>
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<div id="overlay" class="idle" data-phase="hidden" data-silent="false">
+  <div id="panel">
+    <div id="ring"><canvas></canvas></div>
+    <div id="view">
+      <div id="roll"></div>
+      <div id="message" hidden></div>
+    </div>
+    <div id="side">
+      <span id="count"><b id="chars">0</b> зн.</span>
+      <span id="chip">0:00</span>
+    </div>
+  </div>
+</div>
+<script type="module" src="../dist/renderer/app.js"></script>
+</body>
+</html>
