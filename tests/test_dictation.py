@@ -70,12 +70,22 @@ class Recognizer:
         self.loaded.set()
         self.on_recognize = lambda: None
         self.draft_text = ""
+        self.in_memory = False
+        self.loads = queue.Queue()
+        self.unloads = queue.Queue()
 
     def draft(self, audio):
         return self.draft_text
 
     def load(self):
         assert self.loaded.wait(5)
+        if not self.in_memory:
+            self.in_memory = True
+            self.loads.put(1)
+
+    def unload(self):
+        self.in_memory = False
+        self.unloads.put(1)
 
     def recognize(self, audio):
         self.on_recognize()
@@ -154,10 +164,10 @@ class World:
         self.inserter, self.signals, self.overlay = Inserter(), Signals(), Overlay()
         self.dictation = self.new_dictation()
 
-    def new_dictation(self):
+    def new_dictation(self, **options):
         return Dictation(
             self.microphone, self.recognizer, self.inserter, self.signals, self.overlay, self.clock, self.folder,
-            draft_interval=0.01,
+            draft_interval=0.01, **options,
         )
 
     def hold(self, seconds=2.0):
@@ -633,6 +643,92 @@ def test_overlay_socket_delivers_json_lines_to_user_only(tmp_path):
     overlay.close()
 
 
+# Выгрузка модели в простое
+
+
+def idle_world(world, seconds=0.05):
+    world.recognizer = Recognizer()
+    world.dictation = world.new_dictation(idle_unload=seconds)
+    world.recognizer.loads.get(timeout=5)
+    return world
+
+
+def test_idle_model_is_unloaded_and_press_loads_it_while_recording(world):
+    idle_world(world)
+    world.recognizer.texts[1] = "После простоя."
+    world.recognizer.unloads.get(timeout=5)
+
+    world.dictation.press()
+    assert world.microphone.recording
+    world.recognizer.loads.get(timeout=5)  # загружается, пока клавиша ещё зажата
+    world.clock.seconds += 2
+    world.dictation.release()
+
+    assert world.inserter.next() == "После простоя."
+    world.recognizer.unloads.get(timeout=5)
+
+
+def test_recording_starts_while_model_is_still_loading(world):
+    idle_world(world)
+    world.recognizer.texts[1] = "Не потерялось."
+    world.recognizer.unloads.get(timeout=5)
+    world.recognizer.loaded.clear()
+
+    world.hold()
+    assert len(world.recordings()) == 1
+    assert world.inserter.typed.empty()
+
+    world.recognizer.loaded.set()
+    assert world.inserter.next() == "Не потерялось."
+
+
+def test_model_stays_during_long_recording(world):
+    idle_world(world)
+    world.recognizer.texts[1] = "Долго."
+
+    world.tap()
+    while not world.recognizer.unloads.empty():  # простой мог пройти ещё до нажатия
+        world.recognizer.unloads.get()
+    time.sleep(0.3)
+    assert world.recognizer.unloads.empty()
+    assert world.recognizer.in_memory
+
+    world.dictation.press()
+    world.dictation.release()
+    assert world.inserter.next() == "Долго."
+    world.recognizer.unloads.get(timeout=5)
+
+
+def test_press_during_unload_reloads_model(world):
+    idle_world(world)
+    world.recognizer.texts[1] = "Успел."
+    unloading, resume = threading.Event(), threading.Event()
+    unload = world.recognizer.unload
+
+    def slow_unload():
+        unloading.set()
+        assert resume.wait(5)
+        unload()
+
+    world.recognizer.unload = slow_unload
+    assert unloading.wait(5)
+    world.hold()
+    resume.set()
+
+    assert world.inserter.next() == "Успел."
+    assert world.signals.errors.empty()
+
+
+def test_without_idle_unload_model_stays(world):
+    world.recognizer.texts[1] = "Тут."
+
+    world.hold()
+    world.inserter.next()
+    time.sleep(0.1)
+
+    assert world.recognizer.unloads.empty()
+
+
 # Распознаватель и память
 
 
@@ -718,3 +814,25 @@ def test_recognizer_allows_fp32_override(monkeypatch):
     rec.load()
 
     assert loaded_calls[0][1]["quantization"] is None
+
+
+def test_unload_frees_model_without_breaking_running_recognition(monkeypatch):
+    import keepsilence.recognizer as recognizer_mod
+
+    loads = []
+    rec = GigaamRecognizer()
+
+    class FakeModel:
+        def recognize(self, part):
+            rec.unload()  # выгрузка посреди распознавания
+            return "Кусок."
+
+    monkeypatch.setattr(recognizer_mod.onnx_asr, "load_model", lambda *a, **k: loads.append(1) or FakeModel())
+    monkeypatch.setattr(recognizer_mod, "_trim_memory", lambda: None)
+    rec.load()
+
+    long_audio = b"\x01\x00" * 16000 * 40  # три отрезка
+    assert rec.recognize(long_audio) == "Кусок. Кусок. Кусок."
+    assert rec.draft(long_audio) == ""
+    rec.load()
+    assert len(loads) == 2
