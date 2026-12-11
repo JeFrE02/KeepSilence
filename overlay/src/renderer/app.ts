@@ -7,6 +7,7 @@ import { createTranscript } from "./transcript.js";
 
 const DONE_MS = 800; // звуки успевают исчезнуть (около 0,55 с), и Окошко сразу уходит
 const ERROR_MS = 4000;
+const COPIED_MS = 2500;
 const LEAVE_MS = 120; // чуть дольше перехода исчезновения в overlay.css
 const SILENT_TEXT = "микрофон молчит";
 
@@ -150,6 +151,13 @@ function receive(event: UiEvent) {
       setPhase("done");
       transcript.finish(event.words, performance.now());
       hideAfter(DONE_MS);
+      break;
+    case "copied": // текст только в буфере обмена: это не ошибка
+      if (phase !== "done") break;
+      setPhase("done"); // Окошко могло уже уйти
+      transcript.say(event.message);
+      if (!visible) appear();
+      hideAfter(COPIED_MS);
       break;
     case "empty":
       if (running) disappear();

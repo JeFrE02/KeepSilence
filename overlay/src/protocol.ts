@@ -10,6 +10,7 @@ export type UiEvent =
   | { type: "recognizing"; id: number }
   | { type: "done"; id: number; words: Word[] }
   | { type: "empty"; id: number }
+  | { type: "copied"; id: number; message: string }
   | { type: "error"; id: number; message: string };
 
 const isWord = (w: unknown): boolean =>
@@ -23,6 +24,7 @@ const FIELDS: Record<UiEvent["type"], (e: Record<string, unknown>) => boolean> =
   recognizing: () => true,
   done: (e) => Array.isArray(e.words) && e.words.every(isWord),
   empty: () => true,
+  copied: (e) => typeof e.message === "string",
   error: (e) => typeof e.message === "string",
 };
 

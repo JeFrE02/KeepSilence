@@ -44,8 +44,18 @@ class Recognizer(Protocol):
         ...
 
 
-class Typer(Protocol):
-    def type(self, text: str) -> None: ...
+class Inserter(Protocol):
+    def copy(self, text: str) -> None: ...
+
+    def window(self) -> str | None:
+        """Активное окно. None, если его нет."""
+        ...
+
+    def has_text_field(self) -> bool: ...
+
+    def paste(self) -> None:
+        """Вставляет буфер обмена в активное поле."""
+        ...
 
 
 class Signals(Protocol):
@@ -71,6 +81,7 @@ class Recording:
     def __init__(self, number: int, entry: Entry):
         self.number = number
         self.entry = entry
+        self.window: str | None = None  # активное окно в конце Записи
         self.audio = bytearray()
         self.lock = threading.Lock()
         self.over = threading.Event()
@@ -82,7 +93,7 @@ class Recording:
 class Dictation:
     """press(), release() и close() вызываются из одного потока.
 
-    Распознавание и печать идут по очереди в отдельном потоке. Окошко узнаёт о ходе
+    Распознавание и вставка идут по очереди в отдельном потоке. Окошко узнаёт о ходе
     Диктовки событиями с номером Диктовки.
     """
 
@@ -90,7 +101,7 @@ class Dictation:
         self,
         microphone: Microphone,
         recognizer: Recognizer,
-        typer: Typer,
+        inserter: Inserter,
         signals: Signals,
         overlay: Overlay,
         clock: Clock,
@@ -100,7 +111,7 @@ class Dictation:
     ):
         self._microphone = microphone
         self._recognizer = recognizer
-        self._typer = typer
+        self._inserter = inserter
         self._signals = signals
         self._overlay = overlay
         self._clock = clock
@@ -153,6 +164,10 @@ class Dictation:
     def _finish(self) -> None:
         recording, self._recording = self._recording, None
         recording.over.set()
+        try:
+            recording.window = self._inserter.window()
+        except Exception:
+            log.exception("Не удалось узнать активное окно")
         with self._report("Не удалось записать звук", recording.number, "звук не записан"):
             audio = self._microphone.stop()
             self._signals.finished()
@@ -240,8 +255,32 @@ class Dictation:
             recording.entry.save_text(text, raw_text, seconds)
         if text:
             self._key_up.wait()
-            with self._report("Не удалось напечатать текст", recording.number, "не напечатано · текст сохранён"):
-                self._typer.type(text + " ")  # чтобы следующая Диктовка не слиплась с этой
+            self._insert(recording, text + " ")  # чтобы следующая Диктовка не слиплась с этой
+
+    def _insert(self, recording: Recording, text: str) -> None:
+        """Копирует всегда. Вставляет, только если окно то же и в нём есть поле ввода."""
+        with self._report("Не удалось скопировать текст", recording.number, "не скопировано · текст сохранён"):
+            self._inserter.copy(text)
+            try:
+                reason = self._why_not_paste(recording)
+            except Exception:
+                log.exception("Не удалось проверить поле ввода")
+                reason = "поле не проверено"
+            if reason:
+                log.info("Только скопировано: %s", reason)
+                self._send("copied", recording.number, message="скопировано")  # причина только в журнале
+                return
+            with self._report("Не удалось вставить текст", recording.number, "не вставлено · текст в буфере"):
+                self._inserter.paste()
+
+    def _why_not_paste(self, recording: Recording) -> str | None:
+        if recording.window is None or (window := self._inserter.window()) is None:
+            return "окно не определено"
+        if window != recording.window:
+            return "окно сменилось"
+        if not self._inserter.has_text_field():
+            return "нет поля ввода"
+        return None
 
     def _send(self, kind: str, number: int, **fields) -> None:
         try:
