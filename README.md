@@ -12,7 +12,7 @@ KeepSilence is local voice dictation into any window. Hold **F9** and speak, or 
 |---|---|
 | **Linux + Hyprland (Wayland)** | ✅ Yes. Tested on Arch / Omarchy |
 | Other Linux desktops (GNOME, KDE, X11) | ❌ Not yet |
-| **Windows**, macOS, WSL | ❌ No |
+| macOS | ❌ No |
 | Speech language | 🇷🇺 Russian only (GigaAM model) |
 | Hardware | Any modern CPU, no GPU needed |
 
@@ -82,7 +82,7 @@ KeepSilence: локальная голосовая диктовка в любо�
 |---|---|
 | **Linux + Hyprland (Wayland)** | ✅ Да. Проверено на Arch / Omarchy |
 | Другие окружения Linux (GNOME, KDE, X11) | ❌ Пока нет |
-| **Windows**, macOS, WSL | ❌ Нет |
+| macOS | ❌ Нет |
 | Язык речи | 🇷🇺 Только русский (модель GigaAM) |
 | Железо | Любой современный процессор, видеокарта не нужна |
 
