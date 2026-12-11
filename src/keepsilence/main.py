@@ -26,6 +26,8 @@ def main() -> None:
     config = tomllib.loads(CONFIG.read_text()) if CONFIG.exists() else {}
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
 
+    idle_minutes = config.get("idle_unload_minutes", 5)
+
     overlay = OverlaySocket(UI_SOCKET)
     dictation = Dictation(
         PipewireMicrophone(),
@@ -39,6 +41,7 @@ def main() -> None:
         SystemClock(),
         RECORDINGS,
         hold_threshold=config.get("hold_threshold", 0.3),
+        idle_unload=idle_minutes * 60 if idle_minutes > 0 else None,
     )
     SOCKET.unlink(missing_ok=True)
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
