@@ -11,7 +11,7 @@ from pathlib import Path
 from keepsilence.desktop import DesktopSignals, HyprlandInserter, PipewireMicrophone, SystemClock
 from keepsilence.dictation import Dictation
 from keepsilence.overlay import OverlaySocket
-from keepsilence.recognizer import DEFAULT_MODEL, GigaamRecognizer
+from keepsilence.recognizer import DEFAULT_MODEL, DEFAULT_QUANTIZATION, GigaamRecognizer
 
 HOME = Path.home()
 CONFIG = HOME / ".config/keepsilence/config.toml"
@@ -29,7 +29,10 @@ def main() -> None:
     overlay = OverlaySocket(UI_SOCKET)
     dictation = Dictation(
         PipewireMicrophone(),
-        GigaamRecognizer(config.get("model", DEFAULT_MODEL)),
+        GigaamRecognizer(
+            config.get("model", DEFAULT_MODEL),
+            quantization=config.get("quantization", DEFAULT_QUANTIZATION),
+        ),
         HyprlandInserter(),
         DesktopSignals(),
         overlay,

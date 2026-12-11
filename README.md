@@ -54,6 +54,7 @@ Pasting needs Hyprland with a Lua config and a running `fcitx5` (it tells whethe
 ```toml
 hold_threshold = 0.3              # seconds; shorter press = toggle mode
 model = "gigaam-v4-e2e-rnnt"      # fallback: gigaam-v3-e2e-rnnt
+quantization = "int8"             # fp32 for full precision
 ```
 
 ## Common problems
@@ -123,6 +124,7 @@ KeepSilence: локальная голосовая диктовка в любо�
 ```toml
 hold_threshold = 0.3              # секунды: короче — режим переключения
 model = "gigaam-v4-e2e-rnnt"      # запасная: gigaam-v3-e2e-rnnt
+quantization = "int8"             # fp32 для полных весов без сжатия
 ```
 
 ## Частые проблемы
