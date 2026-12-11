@@ -2,7 +2,19 @@
 
 **English** · [Русский](#keepsilence-по-русски)
 
-KeepSilence is local voice dictation into any window. Hold **F9** and speak, or tap F9, speak, and tap it again. The text is copied to the clipboard and pasted at once where your cursor is. If there is no input field, or you switched windows while it was recognizing, it is only copied. Everything runs on your computer: nothing is sent to the internet.
+Voice dictation into any window on Linux. Hold **F9**, speak, release, and the text appears where your cursor is. Speech is recognized on your own computer, so your audio and text never leave it. It understands **Russian**.
+
+![The recording window shows words while you speak](assets/overlay-recording.png)
+
+![Filler sounds are crossed out before pasting](assets/overlay-done.png)
+
+*The recording window with a sample phrase.*
+
+- **Two ways to record.** Hold F9 while you speak, or tap it to start and tap again to stop.
+- **Words appear while you speak** in a small window that follows your Omarchy theme.
+- **Filler sounds are removed.** «Эээ» and «эм» are cut out. Real words stay.
+- **Nothing gets lost.** The text is always copied to the clipboard. If there is no input field, or you switched windows, it is only copied. Every recording is saved on disk.
+- **Light when idle.** After 5 minutes without dictation the speech model is unloaded from memory and loads again when you press F9.
 
 > ⚠️ Early version. It works, but expect rough edges.
 
@@ -73,7 +85,19 @@ Recordings and transcripts are kept in `~/.local/share/keepsilence/`.
 
 [English](#keepsilence) · **Русский**
 
-KeepSilence: локальная голосовая диктовка в любое окно. Держите **F9** и говорите, либо коротко нажмите F9, говорите и нажмите ещё раз. Текст копируется в буфер обмена и разом вставляется туда, где стоит курсор. Если поля ввода нет или за время распознавания вы перешли в другое окно, он только копируется. Всё работает на вашем компьютере, в интернет ничего не уходит.
+Голосовая диктовка в любое окно на Linux. Зажмите **F9**, скажите, отпустите, и текст появится там, где стоит курсор. Речь распознаётся на вашем компьютере, поэтому звук и текст никуда не уходят.
+
+![Окошко записи показывает слова, пока вы говорите](assets/overlay-recording.png)
+
+![Звуки-паразиты зачёркиваются перед вставкой](assets/overlay-done.png)
+
+*Окошко записи на примере фразы.*
+
+- **Два способа записи.** Держите F9, пока говорите, или коротко нажмите, чтобы начать, и ещё раз, чтобы закончить.
+- **Слова видны, пока вы говорите,** в маленьком окошке в цветах вашей темы Omarchy.
+- **Звуки-паразиты убираются.** «Эээ» и «эм» вырезаются, настоящие слова остаются.
+- **Ничего не теряется.** Текст всегда копируется в буфер обмена. Если поля ввода нет или вы перешли в другое окно, он только копируется. Каждая запись сохраняется на диск.
+- **Не занимает лишнего в простое.** Через 5 минут без диктовки модель распознавания выгружается из памяти и загружается снова по нажатию F9.
 
 > ⚠️ Ранняя версия. Работает, но шероховатости будут.
 
