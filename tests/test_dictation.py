@@ -14,6 +14,13 @@ import pytest
 from keepsilence.desktop import has_focused_input, is_terminal
 from keepsilence.dictation import Dictation
 from keepsilence.overlay import OverlaySocket
+from keepsilence.recognizer import (
+    DEFAULT_MODEL,
+    DEFAULT_QUANTIZATION,
+    DEFAULT_REVISION,
+    GigaamRecognizer,
+    normalize_quantization,
+)
 
 
 class Clock:
@@ -624,3 +631,90 @@ def test_overlay_socket_delivers_json_lines_to_user_only(tmp_path):
     assert path.stat().st_mode & 0o777 == 0o600
     client.close()
     overlay.close()
+
+
+# Распознаватель и память
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (None, None),
+        ("", None),
+        ("  ", None),
+        ("fp32", None),
+        ("FP32", None),
+        ("none", None),
+        ("int8", "int8"),
+        (" int8 ", "int8"),
+    ],
+)
+def test_normalize_quantization(raw, expected):
+    assert normalize_quantization(raw) == expected
+
+
+def test_recognizer_defaults_to_int8_with_arena_shrinkage_and_trim(monkeypatch):
+    import keepsilence.recognizer as recognizer_mod
+
+    loaded_calls = []
+    run_options_seen = []
+    trims = []
+
+    class FakeSession:
+        def run(self, output_names, input_feed, run_options=None):
+            run_options_seen.append(run_options)
+            return output_names
+
+    class FakeModel:
+        def __init__(self):
+            self.asr = type("Asr", (), {"_encoder": FakeSession()})()
+
+        def recognize(self, part):
+            self.asr._encoder.run(["encoded"], {"audio": part})
+            return "Привет."
+
+    def fake_load_model(name, **kwargs):
+        loaded_calls.append((name, kwargs))
+        return FakeModel()
+
+    monkeypatch.setattr(recognizer_mod.onnx_asr, "load_model", fake_load_model)
+    monkeypatch.setattr(recognizer_mod, "_trim_memory", lambda: trims.append(1))
+
+    rec = GigaamRecognizer()
+    rec.load()
+
+    assert loaded_calls == [
+        (
+            DEFAULT_MODEL,
+            {
+                "quantization": DEFAULT_QUANTIZATION,
+                "revision": DEFAULT_REVISION,
+                "providers": ["CPUExecutionProvider"],
+            },
+        )
+    ]
+    assert len(trims) == 1
+
+    rec._drafted = {b"chunk": "старое"}
+    assert rec.recognize(b"\x01\x00" * 3200) == "Привет."
+    assert rec._drafted == {}
+    assert len(trims) == 2
+    assert len(run_options_seen) == 1
+    assert run_options_seen[0].get_run_config_entry("memory.enable_memory_arena_shrinkage") == "cpu:0"
+
+
+def test_recognizer_allows_fp32_override(monkeypatch):
+    import keepsilence.recognizer as recognizer_mod
+
+    loaded_calls = []
+    monkeypatch.setattr(
+        recognizer_mod.onnx_asr,
+        "load_model",
+        lambda name, **kwargs: loaded_calls.append((name, kwargs)) or object(),
+    )
+    monkeypatch.setattr(recognizer_mod, "_trim_memory", lambda: None)
+
+    rec = GigaamRecognizer(DEFAULT_MODEL, quantization="fp32")
+    rec.load()
+
+    assert loaded_calls[0][1]["quantization"] is None
