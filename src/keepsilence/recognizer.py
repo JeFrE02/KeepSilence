@@ -1,6 +1,7 @@
 """Распознаватель: GigaAM через onnx-asr, на процессоре."""
 
 import ctypes
+import gc
 
 import numpy as np
 import onnx_asr
@@ -36,6 +37,13 @@ class GigaamRecognizer:
             _enable_arena_shrinkage(self._model)
             _trim_memory()
 
+    def unload(self) -> None:
+        """Отдаёт память модели. Идущее в другом потоке распознавание доработает на своей ссылке."""
+        self._model = None
+        self._drafted = {}
+        gc.collect()  # сессия ссылается на себя через обёртку session.run
+        _trim_memory()
+
     def recognize(self, audio: bytes) -> str:
         try:
             return " ".join(text for _, text in self._parts(audio, {}) if text)
@@ -49,18 +57,21 @@ class GigaamRecognizer:
         Места разреза не зависят от того, что дописано после 25 секунд, поэтому
         все отрезки, кроме последнего, при удлинении звука не меняются.
         """
+        if self._model is None:
+            return ""
         parts = self._parts(audio, self._drafted)
         self._drafted = dict(parts[:-1])
         return " ".join(text for _, text in parts if text)
 
     def _parts(self, audio: bytes, known: dict[bytes, str]) -> list[tuple[bytes, str]]:
         samples = np.frombuffer(audio[: len(audio) // 2 * 2], np.int16).astype(np.float32) / 32768
+        model = self._model  # unload() во время распознавания не должен его сломать
         parts = []
         for part in split(samples):
             if len(part) < MIN_SAMPLES:
                 continue
             key = part.tobytes()
-            text = known[key] if key in known else self._model.recognize(part)
+            text = known[key] if key in known else model.recognize(part)
             parts.append((key, text))
         return parts
 

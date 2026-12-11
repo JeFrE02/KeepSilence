@@ -37,6 +37,10 @@ class Recognizer(Protocol):
         """Ждёт готовности модели. Повторный вызов ничего не стоит."""
         ...
 
+    def unload(self) -> None:
+        """Освобождает память модели до следующего load()."""
+        ...
+
     def recognize(self, audio: bytes) -> str: ...
 
     def draft(self, audio: bytes) -> str:
@@ -108,6 +112,7 @@ class Dictation:
         folder: Path,
         hold_threshold: float = 0.3,
         draft_interval: float = 0.5,
+        idle_unload: float | None = None,  # секунд простоя до выгрузки модели; None: не выгружать
     ):
         self._microphone = microphone
         self._recognizer = recognizer
@@ -118,6 +123,7 @@ class Dictation:
         self._folder = folder
         self._hold_threshold = hold_threshold
         self._draft_interval = draft_interval
+        self._idle_unload = idle_unload
 
         self._recording: Recording | None = None
         self._number = 0
@@ -128,7 +134,8 @@ class Dictation:
         self._loaded = threading.Event()
         self._waiting = 0  # Записей в очереди и в распознавании
         self._waiting_lock = threading.Lock()
-        self._queue: queue.Queue[tuple[Recording, bytes]] = queue.Queue()
+        # None просит заранее загрузить модель. Загрузка и выгрузка идут только в потоке _work.
+        self._queue: queue.Queue[tuple[Recording, bytes] | None] = queue.Queue()
         threading.Thread(target=self._work, daemon=True).start()
 
     def press(self) -> None:
@@ -144,6 +151,7 @@ class Dictation:
             self._send("started", number)
             self._microphone.start(lambda chunk: self._hear(recording, chunk))
             self._recording, self._toggle = recording, False
+            self._queue.put(None)  # после старта микрофона, чтобы загрузка его не задержала
             self._signals.started()
             threading.Thread(target=self._draft, args=(recording,), daemon=True).start()
 
@@ -223,15 +231,25 @@ class Dictation:
 
     def _work(self) -> None:
         with self._report("Не удалось загрузить модель"):
-            self._recognizer.load()
-            self._loaded.set()
+            self._load()
         while True:
-            recording, audio = self._queue.get()
+            try:
+                job = self._queue.get(timeout=self._idle_unload if self._loaded.is_set() else None)
+            except queue.Empty:
+                if not self._recording:  # длинная Запись не простой: нужен Черновик
+                    self._unload()
+                continue
+            if job is None:
+                try:
+                    self._load()
+                except Exception:  # человеку сообщит распознавание, когда попробует снова
+                    log.exception("Не удалось заранее загрузить модель")
+                continue
+            recording, audio = job
             text = None
             with self._report("Не удалось распознать речь", recording.number, "не распознано · запись сохранена"):
                 try:
-                    self._recognizer.load()
-                    self._loaded.set()
+                    self._load()
                     started = self._clock.monotonic()
                     text = self._recognizer.recognize(audio)
                     seconds = round(self._clock.monotonic() - started, 3)
@@ -241,6 +259,20 @@ class Dictation:
                 log.info("Распознано за %.2f с, звук %.1f с", seconds, len(audio) / 32_000)
             if text is not None:
                 self._deliver(recording, text, seconds)
+
+    def _load(self) -> None:
+        was_loaded = self._loaded.is_set()
+        started = self._clock.monotonic()
+        self._recognizer.load()
+        self._loaded.set()
+        if not was_loaded:
+            log.info("Модель загружена за %.2f с", self._clock.monotonic() - started)
+
+    def _unload(self) -> None:
+        self._loaded.clear()
+        with self._report("Не удалось выгрузить модель"):
+            self._recognizer.unload()
+            log.info("Модель выгружена после простоя")
 
     def _deliver(self, recording: Recording, raw_text: str, seconds: float) -> None:
         # В терминале перенос строки сработал бы как Enter.
