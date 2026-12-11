@@ -2,7 +2,7 @@
 
 **English** · [Русский](#keepsilence-по-русски)
 
-KeepSilence is local voice dictation into any window. Hold **F9** and speak, or tap F9, speak, and tap it again. The text is typed where your cursor is. Everything runs on your computer: nothing is sent to the internet.
+KeepSilence is local voice dictation into any window. Hold **F9** and speak, or tap F9, speak, and tap it again. The text is copied to the clipboard and pasted at once where your cursor is. If there is no input field, or you switched windows while it was recognizing, it is only copied. Everything runs on your computer: nothing is sent to the internet.
 
 > ⚠️ Early version. It works, but expect rough edges.
 
@@ -20,7 +20,7 @@ KeepSilence is local voice dictation into any window. Hold **F9** and speak, or 
 
 1. Install the packages (Arch):
    ```sh
-   sudo pacman -S git uv npm gcc socat wayland libxkbcommon libnotify pipewire
+   sudo pacman -S git uv npm socat libnotify pipewire wl-clipboard fcitx5
    ```
 2. Download and install KeepSilence:
    ```sh
@@ -44,6 +44,8 @@ KeepSilence is local voice dictation into any window. Hold **F9** and speak, or 
    To use another key, replace `F9`.
 
 **Update:** `cd KeepSilence && git pull && ./install.sh`
+
+Pasting needs Hyprland with a Lua config and a running `fcitx5` (it tells whether there is an input field); Omarchy has both. Terminals get Ctrl+Shift+V if their window has the `terminal` tag.
 
 ## Settings (optional)
 
@@ -69,7 +71,7 @@ Recordings and transcripts are kept in `~/.local/share/keepsilence/`.
 
 [English](#keepsilence) · **Русский**
 
-KeepSilence: локальная голосовая диктовка в любое окно. Держите **F9** и говорите, либо коротко нажмите F9, говорите и нажмите ещё раз. Текст печатается туда, где стоит курсор. Всё работает на вашем компьютере, в интернет ничего не уходит.
+KeepSilence: локальная голосовая диктовка в любое окно. Держите **F9** и говорите, либо коротко нажмите F9, говорите и нажмите ещё раз. Текст копируется в буфер обмена и разом вставляется туда, где стоит курсор. Если поля ввода нет или за время распознавания вы перешли в другое окно, он только копируется. Всё работает на вашем компьютере, в интернет ничего не уходит.
 
 > ⚠️ Ранняя версия. Работает, но шероховатости будут.
 
@@ -87,7 +89,7 @@ KeepSilence: локальная голосовая диктовка в любо�
 
 1. Поставьте пакеты (Arch):
    ```sh
-   sudo pacman -S git uv npm gcc socat wayland libxkbcommon libnotify pipewire
+   sudo pacman -S git uv npm socat libnotify pipewire wl-clipboard fcitx5
    ```
 2. Скачайте и установите KeepSilence:
    ```sh
@@ -111,6 +113,8 @@ KeepSilence: локальная голосовая диктовка в любо�
    Чтобы сменить клавишу, замените `F9`.
 
 **Обновление:** `cd KeepSilence && git pull && ./install.sh`
+
+Для вставки нужны Hyprland с настройками на Lua и запущенный `fcitx5` (он сообщает, есть ли поле ввода); в Omarchy есть и то и другое. В терминалы вставка идёт через Ctrl+Shift+V, если у окна есть метка `terminal`.
 
 ## Настройки (необязательно)
 

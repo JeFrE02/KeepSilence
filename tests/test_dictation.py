@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from keepsilence.desktop import has_focused_input, is_terminal
 from keepsilence.dictation import Dictation
 from keepsilence.overlay import OverlaySocket
 
@@ -77,15 +78,27 @@ class Recognizer:
         return text
 
 
-class Typer:
+class Inserter:
     def __init__(self):
-        self.typed = queue.Queue()
+        self.typed = queue.Queue()  # вставленное в поле
+        self.clipboard = None
+        self.active = "окно"
+        self.field = True
 
-    def type(self, text):
-        self.typed.put(text)
+    def copy(self, text):
+        self.clipboard = text
+
+    def window(self):
+        return self.active
+
+    def has_text_field(self):
+        return self.field
+
+    def paste(self):
+        self.typed.put(self.clipboard)
 
     def next(self):
-        """Следующий напечатанный текст без пробела, который идёт после каждой Диктовки."""
+        """Следующий вставленный текст без пробела, который идёт после каждой Диктовки."""
         return self.typed.get(timeout=5).removesuffix(" ")
 
 
@@ -131,12 +144,12 @@ class World:
     def __init__(self, folder):
         self.folder = folder / "keepsilence"
         self.clock, self.microphone, self.recognizer = Clock(), Microphone(), Recognizer()
-        self.typer, self.signals, self.overlay = Typer(), Signals(), Overlay()
+        self.inserter, self.signals, self.overlay = Inserter(), Signals(), Overlay()
         self.dictation = self.new_dictation()
 
     def new_dictation(self):
         return Dictation(
-            self.microphone, self.recognizer, self.typer, self.signals, self.overlay, self.clock, self.folder,
+            self.microphone, self.recognizer, self.inserter, self.signals, self.overlay, self.clock, self.folder,
             draft_interval=0.01,
         )
 
@@ -161,7 +174,7 @@ def world(tmp_path):
     return World(tmp_path)
 
 
-def test_hold_mode_types_text_after_release(world):
+def test_hold_mode_pastes_text_after_release(world):
     world.recognizer.texts[1] = "Привет, мир."
 
     world.dictation.press()
@@ -170,7 +183,7 @@ def test_hold_mode_types_text_after_release(world):
     world.dictation.release()
 
     assert not world.microphone.recording
-    assert world.typer.next() == "Привет, мир."
+    assert world.inserter.next() == "Привет, мир."
     assert world.signals.heard == ["начало", "конец"]
 
 
@@ -184,7 +197,7 @@ def test_toggle_mode_records_until_next_press(world):
     assert not world.microphone.recording
     world.dictation.release()
 
-    assert world.typer.next() == "Длинная речь."
+    assert world.inserter.next() == "Длинная речь."
     assert world.signals.heard == ["начало", "конец"]
 
 
@@ -194,7 +207,7 @@ def test_space_separates_dictations(world):
     world.hold()
     world.hold()
 
-    assert world.typer.typed.get(timeout=5) + world.typer.typed.get(timeout=5) == "Первая. Вторая. "
+    assert world.inserter.typed.get(timeout=5) + world.inserter.typed.get(timeout=5) == "Первая. Вторая. "
     assert [e["text"] for e in world.saved()] == ["Первая.", "Вторая."]
 
 
@@ -204,7 +217,7 @@ def test_silence_types_nothing(world):
     world.hold()
     world.hold()
 
-    assert world.typer.next() == "После тишины."
+    assert world.inserter.next() == "После тишины."
 
 
 def test_line_breaks_become_spaces(world):
@@ -212,7 +225,7 @@ def test_line_breaks_become_spaces(world):
 
     world.hold()
 
-    assert world.typer.next() == "rm ls pwd"
+    assert world.inserter.next() == "rm ls pwd"
 
 
 def test_text_waits_until_key_is_released(world):
@@ -224,10 +237,10 @@ def test_text_waits_until_key_is_released(world):
     world.dictation.press()  # заканчивает Запись, клавиша всё ещё зажата
     assert recognized.wait(5)
     time.sleep(0.05)
-    assert world.typer.typed.empty()
+    assert world.inserter.typed.empty()
 
     world.dictation.release()
-    assert world.typer.next() == "Первая."
+    assert world.inserter.next() == "Первая."
 
 
 def test_everything_is_saved_for_the_user_only(world):
@@ -240,7 +253,7 @@ def test_everything_is_saved_for_the_user_only(world):
     world.dictation.press()
     world.clock.seconds += 2
     world.dictation.release()
-    world.typer.next()
+    world.inserter.next()
 
     [entry] = world.saved()
     assert entry["text"] == entry["raw_text"] == "Сохрани меня."
@@ -259,7 +272,7 @@ def test_recording_is_on_disk_before_recognition(world):
     world.recognizer.on_recognize = lambda: found.extend(world.recordings())
 
     world.hold()
-    world.typer.next()
+    world.inserter.next()
 
     assert len(found) == 1
 
@@ -271,7 +284,7 @@ def test_recognition_error_keeps_recording_and_next_dictation_works(world):
     assert "модель сломалась" in world.signals.errors.get(timeout=5)
     world.hold()
 
-    assert world.typer.next() == "Снова работает."
+    assert world.inserter.next() == "Снова работает."
     assert len(world.recordings()) == 2
     assert [e["text"] for e in world.saved()] == [None, "Снова работает."]
 
@@ -284,20 +297,21 @@ def test_broken_microphone_is_reported(world):
 
     world.microphone.broken = False
     world.hold()
-    assert world.typer.next() == "Микрофон вернулся."
+    assert world.inserter.next() == "Микрофон вернулся."
 
 
-def test_typing_error_is_reported_and_text_is_kept(world):
+def test_paste_error_is_reported_and_text_is_kept(world):
     world.recognizer.texts[1] = "Не напечатано."
 
-    def fail(text):
+    def fail():
         raise RuntimeError("окно недоступно")
 
-    world.typer.type = fail
+    world.inserter.paste = fail
     world.hold()
 
     assert "окно недоступно" in world.signals.errors.get(timeout=5)
     assert world.saved()[0]["text"] == "Не напечатано."
+    assert world.inserter.clipboard == "Не напечатано. "
 
 
 def test_text_is_typed_even_if_disk_fails(world):
@@ -306,7 +320,7 @@ def test_text_is_typed_even_if_disk_fails(world):
 
     world.hold()
 
-    assert world.typer.next() == "Диск полон."
+    assert world.inserter.next() == "Диск полон."
     assert not world.signals.errors.empty()
 
 
@@ -316,11 +330,11 @@ def test_dictations_during_model_loading_come_out_in_order(world):
 
     for _ in range(3):
         world.hold()
-    assert world.typer.typed.empty()
+    assert world.inserter.typed.empty()
     assert len(world.recordings()) == 3
 
     world.recognizer.loaded.set()
-    assert [world.typer.next() for _ in range(3)] == ["Один.", "Два.", "Три."]
+    assert [world.inserter.next() for _ in range(3)] == ["Один.", "Два.", "Три."]
 
 
 def test_unfinished_recording_is_saved_on_shutdown(world):
@@ -331,6 +345,81 @@ def test_unfinished_recording_is_saved_on_shutdown(world):
 
     assert not world.microphone.recording
     assert len(world.recordings()) == 1
+
+
+# Буфер обмена и поле ввода
+
+
+def broken(*_):
+    raise RuntimeError("сломалось")
+
+
+@pytest.fixture
+def info_log(caplog):
+    caplog.set_level("INFO")
+    return caplog
+
+
+def only_copied(world, caplog, reason):
+    assert world.overlay.wait("copied", 1)["message"] == "скопировано"
+    assert f"Только скопировано: {reason}" in caplog.messages  # причина только в журнале
+    assert world.inserter.clipboard == "Текст. "
+    assert world.inserter.typed.empty()
+    assert world.signals.errors.empty()
+
+
+def test_no_text_field_only_copies(world, info_log):
+    world.recognizer.texts[1] = "Текст."
+    world.inserter.field = False
+
+    world.hold()
+
+    only_copied(world, info_log, "нет поля ввода")
+
+
+def test_failed_field_check_only_copies(world, info_log):
+    world.recognizer.texts[1] = "Текст."
+    world.inserter.has_text_field = broken
+
+    world.hold()
+
+    only_copied(world, info_log, "поле не проверено")
+
+
+def test_window_switched_during_recognition_only_copies(world, info_log):
+    world.recognizer.texts[1] = "Текст."
+    world.recognizer.on_recognize = lambda: setattr(world.inserter, "active", "другое окно")
+
+    world.hold()
+
+    only_copied(world, info_log, "окно сменилось")
+
+
+@pytest.mark.parametrize("window", [lambda: None, broken])
+def test_unknown_window_only_copies(world, info_log, window):
+    world.recognizer.texts[1] = "Текст."
+    world.inserter.window = window
+
+    world.hold()
+
+    only_copied(world, info_log, "окно не определено")
+
+
+@pytest.mark.parametrize("focus, expected", [(0, False), (1, True)])
+def test_focused_input_is_read_from_fcitx_reply(focus, expected):
+    reply = (
+        "Group [x11::0] has 0 InputContext(s)\nGroup [wayland:] has 2 InputContext(s)\n"
+        "  IC [aa] program:zen frontend:wayland_v2 cap:72 focus:0\n"
+        f"  IC [bb] program: frontend:wayland_v2 cap:72 focus:{focus}\nInput Context without group\n"
+    )
+
+    assert has_focused_input(reply) is expected
+
+
+def test_terminal_is_found_by_window_tag():
+    assert is_terminal({"tags": ["default-opacity*", "terminal*"]})
+    assert not is_terminal({"tags": []})
+    assert not is_terminal({})
 
 
 # Окошко
@@ -401,7 +490,7 @@ def test_fillers_are_removed_with_punctuation_and_capital(world):
 
     world.hold()
 
-    assert world.typer.next() == "Давай ну как бы начнём. Да."
+    assert world.inserter.next() == "Давай ну как бы начнём. Да."
     words = world.overlay.wait("done", 1)["words"]
     assert [w["text"] for w in words if w["filler"]] == ["Эээ,", "эм.", "ЭЭЭ."]
     [entry] = world.saved()
@@ -414,7 +503,7 @@ def test_similar_words_are_not_fillers(world):
 
     world.hold()
 
-    assert world.typer.next() == "Э, эх, эмаль и эмоции."
+    assert world.inserter.next() == "Э, эх, эмаль и эмоции."
 
 
 def test_only_fillers_type_nothing(world):
@@ -424,7 +513,7 @@ def test_only_fillers_type_nothing(world):
     words = world.overlay.wait("done", 1)["words"]
     world.hold()
 
-    assert world.typer.next() == "Дальше."
+    assert world.inserter.next() == "Дальше."
     assert all(w["filler"] for w in words)
     assert world.saved()[0]["text"] == ""
     assert world.saved()[0]["raw_text"] == "Эээ... Эммм."
@@ -444,14 +533,17 @@ def test_no_speech_is_empty(world):
     [
         ("microphone", "запись не началась"),
         ("recognizer", "не распознано · запись сохранена"),
-        ("typer", "не напечатано · текст сохранён"),
+        ("copy", "не скопировано · текст сохранён"),
+        ("paste", "не вставлено · текст в буфере"),
     ],
 )
 def test_errors_reach_overlay(world, breakage, message):
     world.recognizer.texts[1] = RuntimeError("сломалось") if breakage == "recognizer" else "Текст."
     world.microphone.broken = breakage == "microphone"
-    if breakage == "typer":
-        world.typer.type = lambda text: (_ for _ in ()).throw(RuntimeError("сломалось"))
+    if breakage == "copy":
+        world.inserter.copy = broken
+    if breakage == "paste":
+        world.inserter.paste = broken
 
     world.hold()
 
@@ -488,7 +580,7 @@ def test_broken_overlay_does_not_stop_dictation(world):
     world.clock.seconds += 2
     world.dictation.release()
 
-    assert world.typer.next() == "Без Окошка."
+    assert world.inserter.next() == "Без Окошка."
     assert world.signals.errors.empty()
 
 
@@ -505,7 +597,7 @@ def test_hung_overlay_does_not_stop_dictation(world, tmp_path):
     world.clock.seconds += 2
     world.dictation.release()
 
-    assert world.typer.next() == "Окошко зависло."
+    assert world.inserter.next() == "Окошко зависло."
     assert time.monotonic() - started < 10
     hung.close()
     world.overlay.close()

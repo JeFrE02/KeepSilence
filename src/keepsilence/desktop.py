@@ -1,6 +1,6 @@
-"""Связь с рабочим столом: микрофон, печать в окно, звуки и уведомления, часы."""
+"""Связь с рабочим столом: микрофон, вставка в окно, звуки и уведомления, часы."""
 
-import os
+import json
 import subprocess
 import threading
 import time
@@ -13,7 +13,8 @@ from keepsilence.storage import SAMPLE_RATE
 SOUNDS = Path("/usr/share/sounds/freedesktop/stereo")
 TAIL_SECONDS = 0.1  # чтобы не обрезать последний слог
 CHUNK_BYTES = 4096
-WTYPE_KEYS = 48  # длина text_keycodes в исходниках wtype
+KEY_SECONDS = 0.05  # между нажатием и отпусканием, как в Omarchy
+TOOL_SECONDS = 3
 
 
 class PipewireMicrophone:
@@ -44,36 +45,60 @@ class PipewireMicrophone:
         return bytes(self._audio[: len(self._audio) // 2 * 2])
 
 
-class WtypeTyper:
-    """Печатает текст имитацией клавиатуры, буфер обмена не трогает."""
+class HyprlandInserter:
+    """Кладёт текст в буфер обмена и вставляет его одним нажатием в активное поле."""
 
-    def __init__(self, program: str):
-        self._program = program
+    def copy(self, text: str) -> None:
+        # wl-copy остаётся в фоне и держит буфер: перехват его вывода повесил бы вызов.
+        subprocess.run(
+            ["wl-copy", "--type", "text/plain"],
+            input=text.encode(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=TOOL_SECONDS,
+        )
 
-    def type(self, text: str) -> None:
-        for part in split_by_alphabet(text):
-            result = subprocess.run(
-                [self._program, "--", part],
-                env={**os.environ, "LC_ALL": "C.UTF-8"},
-                stderr=subprocess.PIPE,
-            )
-            if result.returncode:
-                raise RuntimeError(result.stderr.decode(errors="replace").strip() or "wtype завершился с ошибкой")
+    def window(self) -> str | None:
+        return self._active_window().get("address")
+
+    def has_text_field(self) -> bool:
+        reply = _output(
+            "busctl", "--user", "--json=short", "call",
+            "org.fcitx.Fcitx5", "/controller", "org.fcitx.Fcitx.Controller1", "DebugInfo",
+        )
+        return has_focused_input(json.loads(reply)["data"][0])
+
+    def paste(self) -> None:
+        mods = "CTRL SHIFT" if is_terminal(self._active_window()) else "CTRL"
+        self._key(mods, "down")
+        time.sleep(KEY_SECONDS)
+        self._key(mods, "up")
+
+    def _active_window(self) -> dict:
+        return json.loads(_output("hyprctl", "activewindow", "-j"))
+
+    def _key(self, mods: str, state: str) -> None:
+        # Hyprland задаёт модификаторы сам: зажатые пользователем клавиши не подмешиваются.
+        reply = _output(
+            "hyprctl", "dispatch", f'hl.dsp.send_key_state({{ mods = "{mods}", key = "V", state = "{state}" }})'
+        )
+        if reply.strip() != "ok":
+            raise RuntimeError(reply.strip() or "Hyprland не принял нажатие")
 
 
-def split_by_alphabet(text: str) -> list[str]:
-    """Делит текст на куски, в каждом не больше WTYPE_KEYS разных символов.
+def _output(*command: str) -> str:
+    return subprocess.run(command, capture_output=True, text=True, check=True, timeout=TOOL_SECONDS).stdout
 
-    Если символов больше, wtype меняет раскладку на ходу. fcitx5 этого не замечает,
-    и буквы теряются или путаются. Новый запуск wtype он замечает.
-    """
-    parts, start, seen = [], 0, set()
-    for i, char in enumerate(text):
-        if char not in seen and len(seen) == WTYPE_KEYS:
-            parts.append(text[start:i])
-            start, seen = i, set()
-        seen.add(char)
-    return [*parts, text[start:]]
+
+def has_focused_input(debug_info: str) -> bool:
+    """Есть ли в ответе DebugInfo от fcitx5 поле ввода с фокусом."""
+    return any(line.lstrip().startswith("IC ") and line.endswith(" focus:1") for line in debug_info.splitlines())
+
+
+def is_terminal(window: dict) -> bool:
+    """Терминалы Omarchy помечает тегом terminal, у динамического тега на конце «*»."""
+    return any(tag.rstrip("*") == "terminal" for tag in window.get("tags", []))
 
 
 class DesktopSignals:

@@ -8,7 +8,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from keepsilence.desktop import DesktopSignals, PipewireMicrophone, SystemClock, WtypeTyper
+from keepsilence.desktop import DesktopSignals, HyprlandInserter, PipewireMicrophone, SystemClock
 from keepsilence.dictation import Dictation
 from keepsilence.overlay import OverlaySocket
 from keepsilence.recognizer import DEFAULT_MODEL, GigaamRecognizer
@@ -16,7 +16,6 @@ from keepsilence.recognizer import DEFAULT_MODEL, GigaamRecognizer
 HOME = Path.home()
 CONFIG = HOME / ".config/keepsilence/config.toml"
 RECORDINGS = HOME / ".local/share/keepsilence"
-WTYPE = HOME / ".local/lib/keepsilence/wtype"  # ставит install.sh
 SOCKET = Path(os.environ["XDG_RUNTIME_DIR"]) / "keepsilence.sock"
 UI_SOCKET = Path(os.environ["XDG_RUNTIME_DIR"]) / "keepsilence-ui.sock"  # для Окошка
 
@@ -31,7 +30,7 @@ def main() -> None:
     dictation = Dictation(
         PipewireMicrophone(),
         GigaamRecognizer(config.get("model", DEFAULT_MODEL)),
-        WtypeTyper(str(WTYPE)),
+        HyprlandInserter(),
         DesktopSignals(),
         overlay,
         SystemClock(),

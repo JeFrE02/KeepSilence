@@ -153,6 +153,18 @@ test("ошибка печати после Расшифровки сменяет
   await overlay.untilWindow(false, 5000);
 });
 
+test("«скопировано» после Расшифровки видно не как ошибка", async () => {
+  await record();
+  send({ type: "done", id, words: words(PHRASE) });
+  await overlay.until("конец", (s) => s.phase === "done");
+  send({ type: "copied", id, message: "скопировано" });
+  const seen = await overlay.until("скопировано", (s) => s.message === "скопировано");
+  assert.equal(seen.phase, "done");
+  assert.equal(seen.messageColor, "rgb(233, 187, 79)");
+  assert.ok(seen.chars > 0);
+  await overlay.untilWindow(false, 5000);
+});
+
 test("без речи Окошко сразу и тихо исчезает", async () => {
   await record();
   send({ type: "recognizing", id });
